@@ -6,11 +6,13 @@ export type GuardRuleId =
 	| "dangerous-git"
 	| "shell-read-secret";
 
-export interface GuardDecision {
-	blocked: boolean;
-	ruleId?: GuardRuleId;
-	reason?: string;
-}
+export type GuardDecision =
+	| { blocked: false }
+	| {
+			blocked: true;
+			ruleId: GuardRuleId;
+			reason?: string;
+	  };
 
 export interface GuardAuditEntry {
 	timestamp: string;
@@ -22,6 +24,7 @@ export interface GuardAuditEntry {
 
 export interface GuardState {
 	enabled: boolean;
+	blockedCount: number;
 	auditLog: GuardAuditEntry[];
 	maxLogEntries: number;
 }

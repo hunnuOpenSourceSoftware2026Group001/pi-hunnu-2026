@@ -199,9 +199,67 @@ describe("guard extension controller", () => {
 		}
 
 		const status = await harness.runGuardCommand("status");
-		expect(status[0].message).toContain("50");
+		expect(status[0].message).toContain("60");
+		expect(status[0].message).toContain("50/50");
 		const logs = await harness.runGuardCommand("log");
-		expect(logs[0].message).not.toContain(".env.1 ");
+		expect(logs[0].message).not.toContain(".env.10 ");
+		expect(logs[0].message).toContain(".env.11");
 		expect(logs[0].message).toContain(".env.60");
+	});
+
+	it("evaluates grep glob parameter when path is omitted", () => {
+		const harness = createMockHarness({
+			evaluatePath: (rawPath) =>
+				rawPath?.includes(".env")
+					? { blocked: true, ruleId: "sensitive-env", reason: "Sensitive glob blocked" }
+					: { blocked: false },
+			evaluateCommand: () => ({ blocked: false }),
+		});
+
+		const res = harness.callTool({
+			type: "tool_call",
+			toolCallId: "tc-grep-glob",
+			toolName: "grep",
+			input: { pattern: "SECRET", glob: ".env*" },
+		});
+		expect(res).toEqual({
+			block: true,
+			reason: "[guard:sensitive-env] Sensitive glob blocked",
+		});
+	});
+
+	it("safely narrows missing or non-string event.input fields without throwing", () => {
+		const seenPaths: Array<string | undefined> = [];
+		const seenCommands: Array<string | undefined> = [];
+		const harness = createMockHarness({
+			evaluatePath: (rawPath) => {
+				seenPaths.push(rawPath);
+				return { blocked: false };
+			},
+			evaluateCommand: (command) => {
+				seenCommands.push(command);
+				return { blocked: false };
+			},
+		});
+
+		expect(
+			harness.callTool({
+				type: "tool_call",
+				toolCallId: "tc-malformed-1",
+				toolName: "read",
+				input: null as unknown as { path: string },
+			}),
+		).toBeUndefined();
+		expect(
+			harness.callTool({
+				type: "tool_call",
+				toolCallId: "tc-malformed-2",
+				toolName: "bash",
+				input: { command: 12345 as unknown as string },
+			}),
+		).toBeUndefined();
+
+		expect(seenPaths).toEqual([undefined]);
+		expect(seenCommands).toEqual([undefined]);
 	});
 });

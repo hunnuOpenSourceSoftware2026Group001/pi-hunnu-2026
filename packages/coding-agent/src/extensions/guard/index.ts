@@ -34,13 +34,26 @@ function evaluateEvent(
 		isToolCallEventType("edit", event) ||
 		isToolCallEventType("grep", event)
 	) {
-		const target = typeof event.input.path === "string" ? event.input.path : "";
-		return { decision: evaluatePath(event.input.path, cwd), target };
+		const rawPath = typeof event.input?.path === "string" ? event.input.path : undefined;
+		const pathDecision = evaluatePath(rawPath, cwd);
+		if (pathDecision.blocked) {
+			return { decision: pathDecision, target: rawPath ?? "" };
+		}
+		if (isToolCallEventType("grep", event)) {
+			const rawGlob = typeof event.input?.glob === "string" ? event.input.glob : undefined;
+			if (rawGlob) {
+				const globDecision = evaluatePath(rawGlob, cwd);
+				if (globDecision.blocked) {
+					return { decision: globDecision, target: rawGlob };
+				}
+			}
+		}
+		return { decision: pathDecision, target: rawPath ?? "" };
 	}
 
 	if (isToolCallEventType("bash", event) || isToolCallEventType("powershell", event)) {
-		const target = typeof event.input.command === "string" ? event.input.command : "";
-		return { decision: evaluateCommand(event.input.command), target };
+		const rawCommand = typeof event.input?.command === "string" ? event.input.command : undefined;
+		return { decision: evaluateCommand(rawCommand), target: rawCommand ?? "" };
 	}
 
 	return undefined;
@@ -60,6 +73,7 @@ export function createGuardExtension(evaluators: GuardEvaluators = {}): Extensio
 	return function guardExtension(pi: ExtensionAPI): void {
 		const state: GuardState = {
 			enabled: true,
+			blockedCount: 0,
 			auditLog: [],
 			maxLogEntries: DEFAULT_MAX_LOG_ENTRIES,
 		};
@@ -70,10 +84,11 @@ export function createGuardExtension(evaluators: GuardEvaluators = {}): Extensio
 			}
 
 			const evaluated = evaluateEvent(event, ctx.cwd, evaluatePath, evaluateCommand);
-			if (!evaluated || !evaluated.decision.blocked || !evaluated.decision.ruleId) {
+			if (!evaluated || !evaluated.decision.blocked) {
 				return undefined;
 			}
 
+			state.blockedCount += 1;
 			const reason = evaluated.decision.reason ?? "Blocked by workspace safety guard";
 			recordAudit(state, {
 				timestamp: new Date().toISOString(),
@@ -101,7 +116,7 @@ export function createGuardExtension(evaluators: GuardEvaluators = {}): Extensio
 				if (sub === "" || sub === "status") {
 					const statusText = state.enabled ? "ON" : "OFF";
 					ctx.ui.notify(
-						`Workspace Guard: ${statusText} | Blocked entries retained: ${state.auditLog.length}/${state.maxLogEntries}`,
+						`Workspace Guard: ${statusText} | Total blocked: ${state.blockedCount} (retained: ${state.auditLog.length}/${state.maxLogEntries})`,
 						"info",
 					);
 					return;
