@@ -191,6 +191,23 @@ describe("guard 端到端：边界情况", () => {
 		expect(result?.reason).toMatch(/\[guard:sensitive-env\]/);
 	});
 
+	// #1 requires bounded audit history while preserving the cumulative blocked count.
+	it("日志只保留最近 50 条且累计拦截数不丢失", async () => {
+		const harness = createHarness();
+		for (let index = 0; index < 200; index++) {
+			expect(harness.callTool(readCall(`.env.case-${index}`))?.block).toBe(true);
+		}
+
+		const logs = (await harness.runGuardCommand("log")).map((entry) => entry.message).join("\n");
+		expect(logs).toContain("Workspace Guard log (50):");
+		expect(logs.split("\n").slice(1)).toHaveLength(50);
+		expect(logs).toContain(".env.case-150 —");
+		expect(logs).toContain(".env.case-199 —");
+		expect(logs).not.toContain(".env.case-149 —");
+		const status = (await harness.runGuardCommand("status")).map((entry) => entry.message).join("\n");
+		expect(status).toContain("Total blocked: 200 (retained: 50/50)");
+	});
+
 	it("/guard off 放行、/guard on 恢复拦截、未知子命令给出用法", async () => {
 		const harness = createHarness();
 

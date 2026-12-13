@@ -35,9 +35,14 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 在仓库根目录执行：
 
 ```powershell
+git clone https://github.com/hunnuOpenSourceSoftware2026Group001/pi-hunnu-2026.git
+cd pi-hunnu-2026
+git switch feat/guard-integration-docs
 npm install --ignore-scripts
 npm run build
 ```
+
+PR 合入后可在 `main` 分支执行同样的安装和构建步骤。
 
 - 网络受限时可改用离线构建（跳过模型目录在线生成）：`npm run build:offline`
 - 构建成功的标志：生成 `packages/coding-agent/dist/bundle/cli.js`（同时会有 `packages/coding-agent/dist/cli.js`）。
@@ -53,6 +58,8 @@ node .\packages\coding-agent\dist\cli.js
 说明：
 
 - `guard` 是内置扩展，启动后默认启用，不需要 `-e`、`--extension` 参数，也不需要在项目里额外 `/trust`。
+- 需要模型调用的手工用例应先通过 `/login` 配置模型提供商，再选择可用模型。自动化验收无需模型账户或 API 密钥。
+- 手工读取的文件需要预先准备，可在临时工作区创建仅含假数据的 `.env.test` 和 `.env.example`，例如写入 `GUARD_DEMO=placeholder`。关闭护栏后只读取这些假数据文件。
 - 确认运行的是本地源码产物（而不是全局安装的 `pi`）：`node .\packages\coding-agent\dist\cli.js --version` 应输出版本号（当前为 `1.5.2`）。
 
 ## 四、`/guard` 命令
@@ -85,6 +92,7 @@ node .\packages\coding-agent\dist\cli.js
 | 大小写与相对路径 | `read .\.ENV.test`、`read ../pi-hunnu-2026/.env.test` | 均被拦截（`[guard:sensitive-env]`） |
 | grep glob | `grep` 省略 `path`、`glob` 为 `.env*` | 被拦截 |
 | 开关切换 | `/guard off` 后 `read .env.test`；`/guard on` 后再读取 | 先放行，后恢复拦截 |
+| 日志上限 | 连续触发超过 50 次拦截后执行 `/guard log` 与 `/guard status` | 只保留最近 50 条记录，累计拦截数继续增长；自动化测试使用 200 次调用验证 |
 | 未知子命令 | `/guard foo` | 输出 `/guard` 用法提示，不报错 |
 
 ### 3. 回归验证
@@ -100,7 +108,19 @@ node .\packages\coding-agent\dist\cli.js
 npx --prefix packages/coding-agent vitest --run test/guard-extension.test.ts
 ```
 
-该测试直接使用默认导出的 `guardExtension`，不注入任何 mock，端到端串联 `path-rules.ts` 与 `command-rules.ts`，覆盖上面三类用例。
+预期显示 `Test Files 1 passed (1)` 和 `Tests 11 passed (11)`。
+
+该测试使用简化的扩展 API 和 UI 捕获器，直接调用默认导出的 `guardExtension`，串联真实 `path-rules.ts` 与 `command-rules.ts`。覆盖三类用例，包括 200 次拦截后只保留最近 50 条日志的边界验证。测试不会实际执行危险命令，也不启动真实 TUI 或模型。普通文件读取回归验证检查 `read` 工具调用能通过护栏。
+
+按分类独立复验可分别执行以下命令。
+
+```powershell
+npx --prefix packages/coding-agent vitest --run test/guard-extension.test.ts -t "正常使用"
+npx --prefix packages/coding-agent vitest --run test/guard-extension.test.ts -t "边界情况"
+npx --prefix packages/coding-agent vitest --run test/guard-extension.test.ts -t "回归验证"
+```
+
+预期依次通过 3、6、2 个用例，其余用例显示 skipped。实践 08 的实际记录见 [practice-08-guard-acceptance.md](practice-08-guard-acceptance.md)。
 
 配套的单元测试：
 
